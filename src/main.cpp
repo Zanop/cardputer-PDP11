@@ -196,15 +196,26 @@ void redraw_terminal() {
 // keypressed is declared here; kl11.cpp externs it.
 // keypressed is owned by kl11.cpp (where it is used); declared extern here
 extern bool keypressed;
-static char kbuf = 0;
+// Small ring buffer so a whole line pasted or sent at once over USB serial
+// is not lost: each character waits here until the PDP-11 has read the one before.
+static volatile char    kbuf[256];
+static volatile uint8_t kb_head = 0;   // next free slot
+static volatile uint8_t kb_tail = 0;   // next char to hand out
 
 void kl11_rx_char(char c) {
-    kbuf      = c;
+    if (c == 0) return;                // 0 means "nothing" to the KL11
+    uint8_t next = (uint8_t)(kb_head + 1);
+    if (next != kb_tail) {             // drop the char if the buffer is full
+        kbuf[kb_head] = c;
+        kb_head = next;
+    }
     keypressed = true;
 }
 char kl11_get_kbuf() {
-    char c = kbuf;
-    kbuf   = 0;
+    if (kb_tail == kb_head) return 0;  // empty
+    char c = kbuf[kb_tail];
+    kb_tail = (uint8_t)(kb_tail + 1);
+    if (kb_tail != kb_head) keypressed = true;   // more waiting
     return c;
 }
 
